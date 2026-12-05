@@ -1,0 +1,247 @@
+name: build-apk
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/build-apk.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: sdk packages
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: scaffold project
+        run: |
+          set -e
+          mkdir -p app/src/main/java/eg/miko014/teamtasks app/src/main/res/values app/src/main/res/mipmap-xxxhdpi app/src/main/assets
+          cat > settings.gradle.kts <<'FILE_END'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "teamtasks"
+          include(":app")
+          FILE_END
+          cat > app/build.gradle.kts <<'FILE_END'
+          plugins {
+              id("com.android.application") version "8.5.2"
+          }
+
+          android {
+              namespace = "eg.miko014.teamtasks"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "eg.miko014.teamtasks"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 2
+                  versionName = "2.0"
+              }
+
+              buildTypes {
+                  getByName("debug") {
+                      isMinifyEnabled = false
+                  }
+                  getByName("release") {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          }
+          FILE_END
+          cat > app/src/main/AndroidManifest.xml <<'FILE_END'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.NoTitleBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          FILE_END
+          cat > app/src/main/java/eg/miko014/teamtasks/MainActivity.java <<'FILE_END'
+          package eg.miko014.teamtasks;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.KeyEvent;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+
+              private static final String PRIMARY = "https://miko014.github.io/team-tasks-desktop/";
+              private static final String FALLBACK = "https://team-tasks-eg.netlify.app/";
+              private static final String OFFLINE = "file:///android_asset/offline.html";
+              private static final int FILE_CHOOSER = 1001;
+
+              private WebView web;
+              private ValueCallback<Uri[]> pendingFiles;
+              private boolean usedFallback = false;
+
+              @Override
+              protected void onCreate(Bundle saved) {
+                  super.onCreate(saved);
+
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setUseWideViewPort(true);
+                  s.setLoadWithOverviewMode(true);
+                  s.setSupportZoom(false);
+                  s.setBuiltInZoomControls(false);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                          Uri u = req.getUrl();
+                          String host = u.getHost();
+                          if (host != null && (host.endsWith("github.io") || host.endsWith("netlify.app") || host.endsWith("supabase.co"))) {
+                              return false;
+                          }
+                          try {
+                              startActivity(new Intent(Intent.ACTION_VIEW, u));
+                          } catch (Exception ignored) {
+                          }
+                          return true;
+                      }
+
+                      @Override
+                      public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                          if (req == null || !req.isForMainFrame()) return;
+                          String current = view.getUrl();
+                          if (current != null && current.startsWith(OFFLINE)) return;
+                          if (!usedFallback) {
+                              usedFallback = true;
+                              view.loadUrl(FALLBACK);
+                          } else {
+                              view.loadUrl(OFFLINE);
+                          }
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                          pendingFiles = cb;
+                          try {
+                              startActivityForResult(params.createIntent(), FILE_CHOOSER);
+                              return true;
+                          } catch (Exception e) {
+                              pendingFiles = null;
+                              return false;
+                          }
+                      }
+                  });
+
+                  setContentView(web);
+                  web.loadUrl(PRIMARY);
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  if (requestCode == FILE_CHOOSER) {
+                      if (pendingFiles != null) {
+                          pendingFiles.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+                          pendingFiles = null;
+                      }
+                      return;
+                  }
+                  super.onActivityResult(requestCode, resultCode, data);
+              }
+
+              @Override
+              public boolean onKeyDown(int keyCode, KeyEvent event) {
+                  if (keyCode == KeyEvent.KEYCODE_BACK && web != null && web.canGoBack()) {
+                      web.goBack();
+                      return true;
+                  }
+                  return super.onKeyDown(keyCode, event);
+              }
+          }
+          FILE_END
+          cat > app/src/main/res/values/strings.xml <<'FILE_END'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">مهام الفريق</string>
+          </resources>
+          FILE_END
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAgMAAAAhHED1AAAADFBMVEX///+loNxDOMoAAACR/M60AAADCElEQVR42u2c23HrIBBAgUkJcg9MqlARTuZWc4dyMrKLoAx6MDXA/bCsl81rd2UcX/TlKNrj3cOCkMcJ92w+Tizv+Fq85jPgolnuwY/TS8GQh4AkwPz5HuB1yfvOV0+Ac1nmF3IHl9LA8xpQZmAZMQJsee6W1EF5BVOMgFZwC7oCNATgCR14WKyeABYGsBNAwwCezIGHBusRYKEAOwI0FOCJHHh4tKbJwMKjLU0GGh7tSTLwmHBNeW8EAywm3L5ECRoT7gky8Lh4/QoSsQCLi7fv4KA64GN74jsRMGwz0GXx2wv8pgSXzlntK9GkI0wUoNIAFwO4nKTVng5MToiJAFQOwL31bHR5MaqtSA3QAA3QAA3QACQAMajKGUgmcQD18GJRlKuq6kBW7wNVOwOBBUiGHEYV2Ig+dzobBECERlIUOHRV+0CFnqgEUkFJCa7qXJBYQNBhJiDs8FkOZPiZUCAV/JY1UWABEYd5gIjD5zgQsU9HBGouhwCfQ+ZU3M2BWlccG4TQtkfmOnwIkOvTsTbasQ9U+q4YB8jkPM7eeMQd7jgXVN4gPASYlYRoGz0GuLtfqOfPhfldBQSwlJBw+BiwlJBwuFcfzBJEqpkFY8lOcOUZzBJkrSfXSUJqEEIAs1zaFADgFourq/P0rub7gwEBFp0AWxOvEgS8BKI18Sc5CGGASd9T4gCXd1/Zc4+kMuZyFGCwGbg8zp77RJUzCDGAyXEYA7gslbvulRUWYHIgIr7BdqyqA/aX/cEBzDerXEIDNEADNEDJ8RE4/3V35tQk/od9cGoSgYCCD9rfykGP21rydQYyByD3dCCKRxHw/UQR/VGWKiBw0JXy1lV224ghFT+kVqTh6a3McfE9QSf2mHD+EgtKhwnvXqIEVCP0JCX0mDYgyaDDjCJJBhwzCDSN1CMGgQmGsNiNAI5QQDSZeriCK6CDK7gCOFwB1YLSgxWMgA6sYARwQApjDNWi2kEruAHKa7hF3Eo4lAKO5PvEY1nc4Q5QZmG+ei7hUECg/Nt/jv33Bf8AGGSeWHZL8xgAAAAASUVORK5CYII=' | base64 -d > app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          printf '%s' 'PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImFyIiBkaXI9InJ0bCI+CjxoZWFkPgo8bWV0YSBjaGFyc2V0PSJ1dGYtOCI+CjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1kZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MSI+Cjx0aXRsZT7ZhdmH2KfZhSDYp9mE2YHYsdmK2YIg4oCUINmE2Kcg2YrZiNis2K8g2KfYqti12KfZhDwvdGl0bGU+CjxzdHlsZT4KICBodG1sLGJvZHl7aGVpZ2h0OjEwMCV9CiAgYm9keXttYXJnaW46MDtmb250LWZhbWlseToiU2Vnb2UgVUkiLFRhaG9tYSxBcmlhbCxzYW5zLXNlcmlmO2JhY2tncm91bmQ6IzBmMTcyYTtjb2xvcjojZTJlOGYwO2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpjZW50ZXI7anVzdGlmeS1jb250ZW50OmNlbnRlcn0KICAuYm94e21heC13aWR0aDo0ODBweDtwYWRkaW5nOjMycHg7dGV4dC1hbGlnbjpjZW50ZXJ9CiAgaDF7Zm9udC1zaXplOjIxcHg7bWFyZ2luOjAgMCAxNHB4O2ZvbnQtd2VpZ2h0OjYwMH0KICBwe2NvbG9yOiM5NGEzYjg7bGluZS1oZWlnaHQ6MS44O21hcmdpbjowIDAgMjJweDtmb250LXNpemU6MTVweH0KICBidXR0b257YmFja2dyb3VuZDojMjU2M2ViO2NvbG9yOiNmZmY7Ym9yZGVyOjA7Ym9yZGVyLXJhZGl1czoxMHB4O3BhZGRpbmc6MTJweCAyNnB4O2ZvbnQtc2l6ZToxNnB4O2ZvbnQtZmFtaWx5OmluaGVyaXR9Cjwvc3R5bGU+CjwvaGVhZD4KPGJvZHk+CiAgPGRpdiBjbGFzcz0iYm94Ij4KICAgIDxoMT7ZhdmB2YrYtCDYp9iq2LXYp9mEINio2KfZhNil2YbYqtix2YbYqjwvaDE+CiAgICA8cD7Yp9mE2KrYt9io2YrZgiDYqNmK2KzZitioINin2YTZhdmH2KfZhSDZhdmGINin2YTYs9mK2LHZgdix2Iwg2YHZhdit2KrYp9isINil2YbYqtix2YbYqi4g2KfYqtij2YPYryDZhdmGINin2YTYp9iq2LXYp9mEINmI2KjYudiv2YrZhiDYp9mB2KrYrSDYp9mE2KrYt9io2YrZgiDYqtin2YbZii48L3A+CiAgICA8YnV0dG9uIG9uY2xpY2s9ImxvY2F0aW9uLmhyZWY9J2h0dHBzOi8vbWlrbzAxNC5naXRodWIuaW8vdGVhbS10YXNrcy1kZXNrdG9wLyciPtis2LHZkdioINiq2KfZhtmKPC9idXR0b24+CiAgPC9kaXY+CjwvYm9keT4KPC9odG1sPgo=' | base64 -d > app/src/main/assets/offline.html
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: build apk
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: collect apk
+        run: |
+          set -e
+          cp app/build/outputs/apk/debug/app-debug.apk TeamTasks-2.0.apk
+          ls -l TeamTasks-2.0.apk
+
+      - name: publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-v2
+          name: Team Tasks Android 2.0
+          body: Android build of the team tasks app. Opens the GitHub Pages copy first, falls back to Netlify.
+          files: TeamTasks-2.0.apk
