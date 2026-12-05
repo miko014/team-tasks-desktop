@@ -66,10 +66,15 @@ jobs:
           const path = require('path');
           const fs = require('fs');
 
-          const APP_URL = 'https://team-tasks-eg.netlify.app/';
+          const APP_URLS = [
+            'https://miko014.github.io/team-tasks-desktop/',
+            'https://team-tasks-eg.netlify.app/'
+          ];
+
+          let urlIndex = 0;
 
           function stateFile() {
-            return path.join(app.getPath('userData'), 'window-state.json');
+            return path.join(process.env.APPDATA || app.getPath('userData'), 'TeamTasks', 'window-state.json');
           }
 
           function readState() {
@@ -101,7 +106,7 @@ jobs:
             });
 
             Menu.setApplicationMenu(null);
-            win.loadURL(APP_URL);
+            win.loadURL(APP_URLS[urlIndex]);
 
             win.webContents.setWindowOpenHandler(({ url }) => {
               if (url.startsWith('http')) shell.openExternal(url);
@@ -109,7 +114,11 @@ jobs:
             });
 
             win.webContents.on('did-fail-load', (e, code, desc, url, isMainFrame) => {
-              if (isMainFrame && code !== -3) {
+              if (!isMainFrame || code === -3) return;
+              if (urlIndex < APP_URLS.length - 1) {
+                urlIndex += 1;
+                win.loadURL(APP_URLS[urlIndex]);
+              } else {
                 win.loadFile(path.join(__dirname, 'offline.html'));
               }
             });
@@ -117,12 +126,17 @@ jobs:
             win.webContents.on('before-input-event', (e, input) => {
               if (input.type !== 'keyDown') return;
               const ctrlR = input.control && input.key.toLowerCase() === 'r';
-              if (input.key === 'F5' || ctrlR) win.reload();
+              if (input.key === 'F5' || ctrlR) {
+                urlIndex = 0;
+                win.loadURL(APP_URLS[0]);
+              }
             });
 
             win.on('close', () => {
               try {
-                fs.writeFileSync(stateFile(), JSON.stringify(win.getNormalBounds()));
+                const f = stateFile();
+                fs.mkdirSync(path.dirname(f), { recursive: true });
+                fs.writeFileSync(f, JSON.stringify(win.getNormalBounds()));
               } catch (e) {}
             });
           }
@@ -140,7 +154,7 @@ jobs:
             app.on('window-all-closed', () => app.quit());
           }
           JS
-          printf '%s' 'PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImFyIiBkaXI9InJ0bCI+CjxoZWFkPgo8bWV0YSBjaGFyc2V0PSJ1dGYtOCI+CjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1kZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MSI+Cjx0aXRsZT7ZhdmH2KfZhSDYp9mE2YHYsdmK2YIg4oCUINmE2Kcg2YrZiNis2K8g2KfYqti12KfZhDwvdGl0bGU+CjxzdHlsZT4KICBodG1sLGJvZHl7aGVpZ2h0OjEwMCV9CiAgYm9keXttYXJnaW46MDtmb250LWZhbWlseToiU2Vnb2UgVUkiLFRhaG9tYSxBcmlhbCxzYW5zLXNlcmlmO2JhY2tncm91bmQ6IzBmMTcyYTtjb2xvcjojZTJlOGYwO2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpjZW50ZXI7anVzdGlmeS1jb250ZW50OmNlbnRlcn0KICAuYm94e21heC13aWR0aDo0ODBweDtwYWRkaW5nOjM2cHg7dGV4dC1hbGlnbjpjZW50ZXJ9CiAgaDF7Zm9udC1zaXplOjIycHg7bWFyZ2luOjAgMCAxNHB4O2ZvbnQtd2VpZ2h0OjYwMH0KICBwe2NvbG9yOiM5NGEzYjg7bGluZS1oZWlnaHQ6MS44O21hcmdpbjowIDAgMjRweDtmb250LXNpemU6MTVweH0KICBidXR0b257YmFja2dyb3VuZDojMjU2M2ViO2NvbG9yOiNmZmY7Ym9yZGVyOjA7Ym9yZGVyLXJhZGl1czoxMHB4O3BhZGRpbmc6MTJweCAyOHB4O2ZvbnQtc2l6ZToxNnB4O2ZvbnQtZmFtaWx5OmluaGVyaXQ7Y3Vyc29yOnBvaW50ZXJ9CiAgYnV0dG9uOmhvdmVye2JhY2tncm91bmQ6IzFkNGVkOH0KPC9zdHlsZT4KPC9oZWFkPgo8Ym9keT4KICA8ZGl2IGNsYXNzPSJib3giPgogICAgPGgxPtmF2YHZiti0INin2KrYtdin2YQg2KjYp9mE2KXZhtiq2LHZhtiqPC9oMT4KICAgIDxwPtin2YTYqti32KjZitmCINio2YrYrNmK2Kgg2KfZhNmF2YfYp9mFINmF2YYg2KfZhNiz2YrYsdmB2LHYjCDZgdmF2K3Yqtin2Kwg2KXZhtiq2LHZhtiqLiDYp9iq2KPZg9ivINmF2YYg2KfZhNin2KrYtdin2YQg2YjYqNi52K/ZitmGINin2LbYuti3IMKr2KzYsdmR2Kgg2KrYp9mG2YrCuy48L3A+CiAgICA8YnV0dG9uIG9uY2xpY2s9ImxvY2F0aW9uLmhyZWY9J2h0dHBzOi8vdGVhbS10YXNrcy1lZy5uZXRsaWZ5LmFwcC8nIj7YrNix2ZHYqCDYqtin2YbZijwvYnV0dG9uPgogIDwvZGl2Pgo8L2JvZHk+CjwvaHRtbD4K' | base64 -d > offline.html
+          printf '%s' 'PCFkb2N0eXBlIGh0bWw+CjxodG1sIGxhbmc9ImFyIiBkaXI9InJ0bCI+CjxoZWFkPgo8bWV0YSBjaGFyc2V0PSJ1dGYtOCI+CjxtZXRhIG5hbWU9InZpZXdwb3J0IiBjb250ZW50PSJ3aWR0aD1kZXZpY2Utd2lkdGgsIGluaXRpYWwtc2NhbGU9MSI+Cjx0aXRsZT7ZhdmH2KfZhSDYp9mE2YHYsdmK2YIg4oCUINmE2Kcg2YrZiNis2K8g2KfYqti12KfZhDwvdGl0bGU+CjxzdHlsZT4KICBodG1sLGJvZHl7aGVpZ2h0OjEwMCV9CiAgYm9keXttYXJnaW46MDtmb250LWZhbWlseToiU2Vnb2UgVUkiLFRhaG9tYSxBcmlhbCxzYW5zLXNlcmlmO2JhY2tncm91bmQ6IzBmMTcyYTtjb2xvcjojZTJlOGYwO2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpjZW50ZXI7anVzdGlmeS1jb250ZW50OmNlbnRlcn0KICAuYm94e21heC13aWR0aDo0ODBweDtwYWRkaW5nOjM2cHg7dGV4dC1hbGlnbjpjZW50ZXJ9CiAgaDF7Zm9udC1zaXplOjIycHg7bWFyZ2luOjAgMCAxNHB4O2ZvbnQtd2VpZ2h0OjYwMH0KICBwe2NvbG9yOiM5NGEzYjg7bGluZS1oZWlnaHQ6MS44O21hcmdpbjowIDAgMjRweDtmb250LXNpemU6MTVweH0KICBidXR0b257YmFja2dyb3VuZDojMjU2M2ViO2NvbG9yOiNmZmY7Ym9yZGVyOjA7Ym9yZGVyLXJhZGl1czoxMHB4O3BhZGRpbmc6MTJweCAyOHB4O2ZvbnQtc2l6ZToxNnB4O2ZvbnQtZmFtaWx5OmluaGVyaXQ7Y3Vyc29yOnBvaW50ZXJ9CiAgYnV0dG9uOmhvdmVye2JhY2tncm91bmQ6IzFkNGVkOH0KPC9zdHlsZT4KPC9oZWFkPgo8Ym9keT4KICA8ZGl2IGNsYXNzPSJib3giPgogICAgPGgxPtmF2YHZiti0INin2KrYtdin2YQg2KjYp9mE2KXZhtiq2LHZhtiqPC9oMT4KICAgIDxwPtin2YTYqti32KjZitmCINio2YrYrNmK2Kgg2KfZhNmF2YfYp9mFINmF2YYg2KfZhNiz2YrYsdmB2LHYjCDZgdmF2K3Yqtin2Kwg2KXZhtiq2LHZhtiqLiDYp9iq2KPZg9ivINmF2YYg2KfZhNin2KrYtdin2YQg2YjYqNi52K/ZitmGINin2LbYuti3IMKr2KzYsdmR2Kgg2KrYp9mG2YrCuy48L3A+CiAgICA8YnV0dG9uIG9uY2xpY2s9ImxvY2F0aW9uLmhyZWY9J2h0dHBzOi8vbWlrbzAxNC5naXRodWIuaW8vdGVhbS10YXNrcy1kZXNrdG9wLyciPtis2LHZkdioINiq2KfZhtmKPC9idXR0b24+CiAgPC9kaXY+CjwvYm9keT4KPC9odG1sPgo=' | base64 -d > offline.html
           printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAgMAAAAhHED1AAAADFBMVEX///+loNxDOMoAAACR/M60AAADCElEQVR42u2c23HrIBBAgUkJcg9MqlARTuZWc4dyMrKLoAx6MDXA/bCsl81rd2UcX/TlKNrj3cOCkMcJ92w+Tizv+Fq85jPgolnuwY/TS8GQh4AkwPz5HuB1yfvOV0+Ac1nmF3IHl9LA8xpQZmAZMQJsee6W1EF5BVOMgFZwC7oCNATgCR14WKyeABYGsBNAwwCezIGHBusRYKEAOwI0FOCJHHh4tKbJwMKjLU0GGh7tSTLwmHBNeW8EAywm3L5ECRoT7gky8Lh4/QoSsQCLi7fv4KA64GN74jsRMGwz0GXx2wv8pgSXzlntK9GkI0wUoNIAFwO4nKTVng5MToiJAFQOwL31bHR5MaqtSA3QAA3QAA3QACQAMajKGUgmcQD18GJRlKuq6kBW7wNVOwOBBUiGHEYV2Ig+dzobBECERlIUOHRV+0CFnqgEUkFJCa7qXJBYQNBhJiDs8FkOZPiZUCAV/JY1UWABEYd5gIjD5zgQsU9HBGouhwCfQ+ZU3M2BWlccG4TQtkfmOnwIkOvTsTbasQ9U+q4YB8jkPM7eeMQd7jgXVN4gPASYlYRoGz0GuLtfqOfPhfldBQSwlJBw+BiwlJBwuFcfzBJEqpkFY8lOcOUZzBJkrSfXSUJqEEIAs1zaFADgFourq/P0rub7gwEBFp0AWxOvEgS8BKI18Sc5CGGASd9T4gCXd1/Zc4+kMuZyFGCwGbg8zp77RJUzCDGAyXEYA7gslbvulRUWYHIgIr7BdqyqA/aX/cEBzDerXEIDNEADNEDJ8RE4/3V35tQk/od9cGoSgYCCD9rfykGP21rydQYyByD3dCCKRxHw/UQR/VGWKiBw0JXy1lV224ghFT+kVqTh6a3McfE9QSf2mHD+EgtKhwnvXqIEVCP0JCX0mDYgyaDDjCJJBhwzCDSN1CMGgQmGsNiNAI5QQDSZeriCK6CDK7gCOFwB1YLSgxWMgA6sYARwQApjDNWi2kEruAHKa7hF3Eo4lAKO5PvEY1nc4Q5QZmG+ei7hUECg/Nt/jv33Bf8AGGSeWHZL8xgAAAAASUVORK5CYII=' | base64 -d > build/icon.png
 
       - name: install deps
