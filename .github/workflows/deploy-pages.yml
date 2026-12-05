@@ -1,0 +1,42 @@
+name: deploy-pages
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/deploy-pages.yml
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: fetch site files
+        run: |
+          mkdir -p site
+          for f in index.html config.js supabase.js manifest.json icon-192.png icon-512.png sw.js; do
+            curl -fsSL "https://team-tasks-eg.netlify.app/$f" -o "site/$f" && echo "got $f" || echo "skip $f"
+          done
+          ls -la site
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
